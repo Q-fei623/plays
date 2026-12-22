@@ -125,6 +125,44 @@
     pGeo.attributes.position.needsUpdate = true; pGeo.attributes.color.needsUpdate = true;
   }
 
+  // ---------------- juice: hitstop / slowmo / slash / dmg numbers / flash ----------------
+  function hitstop(t) { G.hitstop = Math.max(G.hitstop, t); }
+  function slowmo(t, sc) { G.slowT = Math.max(G.slowT, t); G.slowScale = sc; }
+  function flashScreen(color, op) {
+    const el = document.getElementById('flash'); if (!el) return;
+    el.style.transition = 'none'; el.style.background = color; el.style.opacity = op;
+    requestAnimationFrame(() => { el.style.transition = 'opacity .4s'; el.style.opacity = 0; });
+  }
+  G.slashes = [];
+  function slashArc() {
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.7, 22, 1, Math.PI * 0.12, Math.PI * 0.76), new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.95, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.position.set(P.pos.x + P.face.x * 1.1, 1.35, P.pos.z + P.face.z * 1.1);
+    m.rotation.y = G.yaw + Math.PI; scene.add(m);
+    G.slashes.push({ m, t: 0, dur: 0.16 });
+  }
+  function updateSlashes(dt) {
+    for (let i = G.slashes.length - 1; i >= 0; i--) { const s = G.slashes[i]; s.t += dt; const f = s.t / s.dur; if (f >= 1) { scene.remove(s.m); s.m.geometry.dispose(); s.m.material.dispose(); G.slashes.splice(i, 1); continue; } const sc = 1 + f * 1.5; s.m.scale.set(sc, sc, 1); s.m.material.opacity = 0.95 * (1 - f); }
+  }
+  G.floats = [];
+  function dmgNumber(x, y, z, txt, color) {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 64; const g = c.getContext('2d');
+    g.font = 'bold 46px "Songti SC",sans-serif'; g.textAlign = 'center'; g.lineWidth = 7; g.strokeStyle = 'rgba(20,8,4,0.85)'; g.strokeText(txt, 64, 48); g.fillStyle = color || '#ffe9a0'; g.fillText(txt, 64, 48);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+    sp.position.set(x, y, z); sp.scale.set(1.7, 0.85, 1); scene.add(sp);
+    G.floats.push({ sp, t: 0, dur: 0.75, vy: 2.4 });
+  }
+  function updateFloats(dt) {
+    for (let i = G.floats.length - 1; i >= 0; i--) { const f = G.floats[i]; f.t += dt; const p = f.t / f.dur; if (p >= 1) { scene.remove(f.sp); f.sp.material.map.dispose(); f.sp.material.dispose(); G.floats.splice(i, 1); continue; } f.sp.position.y += f.vy * dt; f.sp.material.opacity = 1 - p; }
+  }
+  let _comboShown = 0;
+  function updateCombo() {
+    const el = document.getElementById('combo'); if (!el) return;
+    const show = P.combo >= 2;
+    if (show) { el.textContent = '连击 x' + P.combo; el.style.opacity = 1; el.style.transform = 'translateX(-50%) scale(' + (1 + Math.min(0.4, P.combo * 0.03)) + ')'; }
+    else el.style.opacity = 0;
+    _comboShown = P.combo;
+  }
+
   // ---------------- effect rings ----------------
   function spawnRing(x, z, maxR, color, dur, kind) {
     const m = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.0, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
@@ -171,7 +209,7 @@
         for (const mu of G.musicians) {
           if (mu.alive && !pr.hitSet.has(mu) && pr.pos.distanceTo(mu.pos.clone().setY(1)) < 1.1) { pr.hitSet.add(mu); hitMusician(mu, pr.dmg, pr.vel); }
         }
-        if (G.boss && pr.pos.distanceTo(bossCorePos()) < 3.2) { damageBoss(pr.kind === 'reflected' ? 8 : 5); burst(pr.pos.x, pr.pos.y, pr.pos.z, 12, 0xffc060, 5); dead = true; }
+        if (G.boss && pr.pos.distanceTo(bossCorePos()) < 3.2) { const dm = pr.kind === 'reflected' ? 8 : 5; damageBoss(dm); dmgNumber(bossCorePos().x, bossCorePos().y + 0.7, bossCorePos().z, '' + dm, '#9fd0ff'); if (pr.kind === 'reflected') { hitstop(0.06); slowmo(0.2, 0.5); } burst(pr.pos.x, pr.pos.y, pr.pos.z, 14, 0xffc060, 6); dead = true; }
         if (G.phase === 'encore') hitAudienceAt(pr.pos, 1.4, pr);
       }
       if (dead) { scene.remove(pr.mesh); G.projectiles.splice(i, 1); }
@@ -179,14 +217,16 @@
   }
   function reflectProjectile(pr) {
     A.parry(); G.stats.reflects++; G.stats.parries++;
-    burst(pr.pos.x, pr.pos.y, pr.pos.z, 16, 0xffe080, 6);
-    msg('反弹成功', '', 0.7);
+    slowmo(0.4, 0.3); hitstop(0.09); flashScreen('rgba(255,233,160,0.45)', 0.5);
+    G.shake = Math.max(G.shake, 0.5);
+    burst(pr.pos.x, pr.pos.y, pr.pos.z, 26, 0xffe080, 8);
+    msg('弹反!', '', 0.7);
     // send back toward boss or forward
     let dir;
     if (G.boss) dir = bossCorePos().clone().sub(pr.pos).normalize();
     else dir = P.face.clone();
-    pr.vel.copy(dir.multiplyScalar(26)); pr.vel.y = 1;
-    pr.kind = 'reflected'; pr.parryable = false; pr.life = 2.0; pr.dmg = 6;
+    pr.vel.copy(dir.multiplyScalar(30)); pr.vel.y = 1;
+    pr.kind = 'reflected'; pr.parryable = false; pr.life = 2.0; pr.dmg = 8;
     if (G.conductor) { G.conductor.reflects = (G.conductor.reflects || 0) + 1; checkConductor(); }
   }
 
@@ -203,13 +243,14 @@
       const d = mu.pos.clone().sub(P.pos); d.y = 0; const dist = d.length();
       if (dist < 3.4 && d.normalize().dot(P.face) > 0.15) { hitMusician(mu, 1, P.face); hits++; }
     }
+    slashArc();
     if (G.boss && G.phase === 'boss') {
       const d = bossCorePos().clone().sub(P.pos); d.y = 0;
-      if (d.length() < 5) { damageBoss(G.boss.state === 'weak' ? 18 : 4); hits++; }
+      if (d.length() < 5) { const dm = G.boss.state === 'weak' ? 18 : 4; damageBoss(dm); hits++; dmgNumber(bossCorePos().x, bossCorePos().y + 0.7, bossCorePos().z, '' + dm, G.boss.state === 'weak' ? '#ff8060' : '#ffe9a0'); }
     }
     if (G.phase === 'encore') hits += hitAudienceCone(3.6, 1);
-    if (hits > 0) G.shake = Math.max(G.shake, 0.14);
-    burst(P.pos.x + P.face.x * 1.4, 1.3, P.pos.z + P.face.z * 1.4, 8, 0xffd98a, 4);
+    if (hits > 0) { hitstop(0.05); G.shake = Math.max(G.shake, 0.24); }
+    burst(P.pos.x + P.face.x * 1.4, 1.3, P.pos.z + P.face.z * 1.4, 10, 0xffd98a, 5);
   }
   function doParry() {
     if (P.parry > 0) return;
@@ -244,18 +285,26 @@
   function hitMusician(mu, dmg, knock) {
     if (!mu.alive) return;
     mu.hp -= dmg; A.hit();
-    burst(mu.pos.x, 1.2, mu.pos.z, 6, 0xffd98a, 4);
+    burst(mu.pos.x, 1.2, mu.pos.z, 8, 0xffd98a, 5);
     if (knock) mu.pos.addScaledVector(knock, 0.5);
     if (mu.hp <= 0) {
       mu.alive = false; mu.state = 'down'; mu.downT = 0; G.stats.kills++;
-      A.down();
+      A.down(); hitstop(0.04); G.shake = Math.max(G.shake, 0.18);
+      const kd = knock ? knock.clone() : V3().set(rand(-1, 1), 0, rand(-1, 1));
+      mu.dv = kd.multiplyScalar(7); mu.dv.y = 5; mu.spin = rand(-9, 9);
+      burst(mu.pos.x, 1.2, mu.pos.z, 18, 0xffe9a0, 7, 5);
       if (G.stats.kills >= 28) { sched(0.9, () => { if (G.phase === 'musicians') startBossIntro(); }); }
     }
   }
   function updateMusicians(dt) {
     for (const mu of G.musicians) {
       if (!mu.alive) {
-        if (mu.state === 'down') { mu.downT += dt; mu.group.rotation.x = Math.min(Math.PI / 2, mu.downT * 5); mu.group.position.y = -Math.min(0.4, mu.downT); if (mu.downT > 2.5) mu.group.visible = false; }
+        if (mu.state === 'down') {
+          mu.downT += dt;
+          if (mu.dv) { mu.pos.addScaledVector(mu.dv, dt); mu.dv.y -= 20 * dt; if (mu.pos.y < 0) { mu.pos.y = 0; mu.dv.set(0, 0, 0); } mu.group.rotation.z += mu.spin * dt; }
+          mu.group.rotation.x = Math.min(Math.PI / 2, mu.downT * 5);
+          if (mu.downT > 2.2) mu.group.visible = false;
+        }
         continue;
       }
       const toP = P.pos.clone().sub(mu.pos); toP.y = 0; const dist = toP.length();
@@ -276,7 +325,7 @@
           if (mu.atkT <= 0) {
             mu.atkT = rand(1.4, 2.2);
             if (dist < 2.5) {
-              if (P.parry > 0) { A.parry(); G.stats.parries++; G.stats.reflects++; const kd = mu.pos.clone().sub(P.pos); kd.y = 0; hitMusician(mu, 2, kd.normalize()); burst(mu.pos.x, 1.3, mu.pos.z, 12, 0x9fd0ff, 5); msg('弹反!', '', 0.5); }
+              if (P.parry > 0) { A.parry(); G.stats.parries++; G.stats.reflects++; slowmo(0.3, 0.35); hitstop(0.08); flashScreen('rgba(160,210,255,0.4)', 0.45); G.shake = Math.max(G.shake, 0.4); const kd = mu.pos.clone().sub(P.pos); kd.y = 0; hitMusician(mu, 2, kd.normalize()); burst(mu.pos.x, 1.3, mu.pos.z, 16, 0x9fd0ff, 6); msg('弹反!', '', 0.5); }
               else damagePlayer(1);
             }
           }
@@ -642,7 +691,7 @@
   // ---------------- main loop ----------------
   function tick(dt0) {
     G.vt += dt0;
-    updateParticles(dt0); updateRings(dt0);
+    updateParticles(dt0); updateRings(dt0); updateSlashes(dt0); updateFloats(dt0); updateCombo();
     // global keys
     if (pressed.KeyP || pressed.Escape) { if (G.state === 'play') pauseGame(); else if (G.state === 'pause') resumeGame(); }
     if (pressed.KeyM) { A.setMuted(!A.isMuted()); $('muteBtn').textContent = A.isMuted() ? '✕' : '♪'; }

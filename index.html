@@ -53,6 +53,8 @@
     max-width:80vw;text-align:center;display:none}
   /* center messages */
   #msg{position:absolute;left:50%;top:34%;transform:translateX(-50%);text-align:center;pointer-events:none}
+  #flash{position:absolute;inset:0;pointer-events:none;opacity:0;z-index:8}
+  #combo{position:absolute;left:50%;top:23%;transform:translateX(-50%);font-size:36px;letter-spacing:3px;color:var(--gold-hi);text-shadow:0 0 18px rgba(255,170,60,.75);opacity:0;transition:opacity .2s;pointer-events:none;font-weight:bold;z-index:6}
   #msg .big{font-size:40px;letter-spacing:6px;color:var(--gold-hi);text-shadow:0 0 20px rgba(255,150,60,.6);opacity:0}
   #msg .sub{font-size:17px;letter-spacing:2px;color:#f0d8a8;margin-top:6px;opacity:0}
   /* crosshair */
@@ -117,6 +119,8 @@
   </div>
   <div id="tut"></div>
   <div id="msg"><div class="big" id="msgBig"></div><div class="sub" id="msgSub"></div></div>
+  <div id="combo"></div>
+  <div id="flash"></div>
   <div id="xh"></div>
   <div id="joy"><div class="knob" id="joyKnob"></div></div>
   <div id="rotHint">建议横屏游玩</div>
