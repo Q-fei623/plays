@@ -182,8 +182,10 @@
     opts = opts || {};
     let mesh;
     if (kind === 'baton') mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 1.1, 8), new THREE.MeshBasicMaterial({ color: 0xffd060 }));
-    else if (kind === 'cymbal' || kind === 'reflected') mesh = make.cymbals(0.8);
-    else mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.28), new THREE.MeshBasicMaterial({ color: opts.color || 0xff6040 }));
+    else {
+      mesh = new THREE.Mesh(new THREE.OctahedronGeometry(opts.big ? 0.5 : 0.3), new THREE.MeshBasicMaterial({ color: opts.color || 0xff6040 }));
+      mesh.add(VG3.halo(opts.color || 0xff6040, opts.big ? 2.4 : 1.15, 0.85));
+    }
     mesh.position.set(x, y, z); scene.add(mesh);
     G.projectiles.push({ mesh, kind, pos: mesh.position, vel: V3().set(vx, vy, vz), life: opts.life || 2.2, r: opts.r || 0.5, dmg: opts.dmg || 1, parryable: !!opts.parryable, spin: rand(8, 16), hitSet: new Set() });
   }
@@ -196,7 +198,7 @@
       else pr.mesh.rotation.x += pr.spin * dt;
       if (pr.kind !== 'baton') pr.vel.y -= 2.2 * dt;
       // parry (弹反) reflects any incoming attack during the window
-      if (P.parry > 0 && (pr.kind === 'baton' || pr.kind === 'note') && pr.pos.distanceTo(P.pos.clone().setY(pr.pos.y)) < 2.6) {
+      if (P.parry > 0 && (pr.kind === 'baton' || pr.kind === 'note') && pr.pos.distanceTo(P.pos.clone().setY(pr.pos.y)) < 3.0) {
         reflectProjectile(pr); G.projectiles.splice(i, 1); continue;
       }
       let dead = pr.life <= 0 || pr.pos.y < -1 || Math.abs(pr.pos.x) > 60 || pr.pos.z > 70 || pr.pos.z < -55;
@@ -221,6 +223,7 @@
     G.shake = Math.max(G.shake, 0.5);
     burst(pr.pos.x, pr.pos.y, pr.pos.z, 26, 0xffe080, 8);
     msg('弹反!', '', 0.7);
+    if (pr.big && G.boss) { damageBoss(40); dmgNumber(bossCorePos().x, bossCorePos().y + 0.8, bossCorePos().z, '40', '#ffd040'); slowmo(0.5, 0.25); G.shake = Math.max(G.shake, 0.7); burst(bossCorePos().x, bossCorePos().y, bossCorePos().z, 30, 0xffd040, 9); }
     // send back toward boss or forward
     let dir;
     if (G.boss) dir = bossCorePos().clone().sub(pr.pos).normalize();
@@ -242,6 +245,12 @@
       if (!mu.alive) continue;
       const d = mu.pos.clone().sub(P.pos); d.y = 0; const dist = d.length();
       if (dist < 3.4 && d.normalize().dot(P.face) > 0.15) { hitMusician(mu, 1, P.face); hits++; }
+    }
+    for (let i = G.projectiles.length - 1; i >= 0; i--) {
+      const pr = G.projectiles[i];
+      if (pr.kind !== 'baton' && pr.kind !== 'note') continue;
+      const d = pr.pos.clone().sub(P.pos); d.y = 0; const dist = d.length();
+      if (dist < 3.4 && d.normalize().dot(P.face) > 0.05) { burst(pr.pos.x, pr.pos.y, pr.pos.z, 6, 0xffe9a0, 4); scene.remove(pr.mesh); G.projectiles.splice(i, 1); }
     }
     slashArc();
     if (G.boss && G.phase === 'boss') {
@@ -354,7 +363,7 @@
     const baton = c.group.userData.baton;
     if (c.state === 'flee') {
       c.fleeT += dt; c.pos.z -= 8 * dt; c.group.position.y = C.STAGE_TOP + Math.abs(Math.sin(c.fleeT * 12)) * 0.1;
-      if (c.fleeT > 1.4) { scene.remove(c.group); G.conductor = null; startMusicians(); }
+      if (c.fleeT > 1.4) { scene.remove(c.group); G.conductor = null; startBossIntro(); }
       return;
     }
     c.t -= dt;
@@ -387,11 +396,11 @@
   function startBossIntro() {
     G.phase = 'boss'; G.musicians.forEach((mu) => { if (mu.group.parent) scene.remove(mu.group); }); G.musicians = [];
     const g = make.organBoss(); g.position.set(C.ORGAN.x, -7, C.ORGAN.z); scene.add(g);
-    G.boss = { group: g, hp: 300, maxhp: 300, movement: 1, state: 'intro', stateT: 0, attackT: 2.4, weakT: 0, shockR: 0, shockHit: false, slamDone: false, dieT: 0, invuln: 0 };
+    G.boss = { group: g, hp: 300, maxhp: 300, movement: 1, state: 'intro', stateT: 0, patternT: 1.2, weakT: 0, weakCd: 8, emit: null, dieT: 0, invuln: 0 };
     setBossMovement(1); A.bossIntro();
     showBossBar(true); setChip('', '♪');
     msg('最终乐章', '管风琴之王', 1.8);
-    showTut('左侧移动 · 长按左键蓄力，松开释放声波攻击');
+    showTut('躲避弹幕 · 子弹近身时按 空格/右键「弹反」反弹攻击 Boss · 金色巨弹务必弹反（重创）');
   }
   function damageBoss(n) {
     const b = G.boss; if (!b || b.invuln > 0 || b.state === 'dying' || b.state === 'intro') return;
@@ -401,79 +410,96 @@
     if (nm !== b.movement && b.hp > 0) setBossMovement(nm);
     if (b.hp <= 0) { b.hp = 0; b.state = 'dying'; b.dieT = 0; b.invuln = 99; A.bossDie(); A.setMood('off'); msg('终曲!', '', 1.4); }
   }
-  function chooseAttack() {
+  // ---------------- bullet-hell (弹幕) ----------------
+  const BULLET_COL = { 1: 0xff7040, 2: 0xff5090, 3: 0x50a0ff };
+  function spawnBullet(x, y, z, vx, vy, vz, opts) {
+    opts = opts || {};
+    const m = G.boss ? G.boss.movement : 1;
+    spawnProjectile('note', x, y, z, vx, vy, vz, { dmg: opts.dmg || 1, life: opts.life || 8, parryable: true, color: opts.color || BULLET_COL[m], r: opts.big ? 0.6 : 0.34 });
+    const pr = G.projectiles[G.projectiles.length - 1];
+    if (opts.big) { pr.big = true; pr.mesh.scale.setScalar(2.1); }
+    return pr;
+  }
+  function patRing(n, speed, yoff) {
+    const c = bossCorePos(); yoff = yoff == null ? 1.4 : yoff;
+    const base = Math.atan2(P.pos.x - c.x, P.pos.z - c.z);
+    for (let i = 0; i < n; i++) { const a = base + (i / (n - 1) - 0.5) * Math.PI * 1.2; spawnBullet(c.x, c.y + yoff, c.z, Math.sin(a) * speed, 0, Math.cos(a) * speed); }
+    A.bossVolley();
+  }
+  function patAimed(count, spread, speed) {
+    const c = bossCorePos(); const base = Math.atan2(P.pos.x - c.x, P.pos.z - c.z);
+    for (let i = 0; i < count; i++) { const a = base + (i - (count - 1) / 2) * spread; spawnBullet(c.x, 1.5, c.z, Math.sin(a) * speed, 0, Math.cos(a) * speed); }
+    A.bossVolley();
+  }
+  function patWall(speed) {
+    const c = bossCorePos();
+    for (let i = 0; i < 11; i++) { const x = c.x + (i - 5) * 3.2; spawnBullet(x, 1.4, c.z + 1, 0, 0, speed); }
+    A.bossWave();
+  }
+  function patRain(n) {
+    for (let i = 0; i < n; i++) spawnBullet(P.pos.x + rand(-14, 14), 12 + rand(0, 4), P.pos.z + rand(-4, 8), rand(-0.5, 0.5), -7, rand(0.5, 1.5));
+    A.bossWave();
+  }
+  function startSpiral(dur, rate, turn) { G.boss.emit = { type: 'spiral', t: 0, dur, rate, turn, ang: rand(0, 6), acc: 0 }; A.bossVolley(); }
+  function fireWeakBullet() {
+    const c = bossCorePos(); const d = P.pos.clone().add(V3().set(0, 1, 0)).sub(c).normalize();
+    spawnBullet(c.x, c.y, c.z, d.x * 7, d.y * 7, d.z * 7, { big: true, dmg: 1, color: 0xffd040, life: 6 });
+    A.bossIntro();
+  }
+  function choosePattern() {
     const b = G.boss, m = b.movement;
-    let pool = ['chase', 'pounce', 'shock', 'weak', 'volley'];
-    if (m >= 2) pool.push('wave', 'pounce');
-    if (m >= 3) pool.push('wave', 'shock', 'volley');
-    const atk = pool[Math.floor(Math.random() * pool.length)];
-    b.slamDone = false; b.shockHit = false;
-    if (atk === 'chase') { b.state = 'chase'; b.stateT = 1.6; sub('追击'); }
-    else if (atk === 'pounce') { b.state = 'pounce'; b.stateT = 0.85; spawnRing(P.pos.x, P.pos.z, 3.4, 0xff3020, 0.85, 'tele'); sub('飞扑 · 闪出红色区域'); }
-    else if (atk === 'shock') { b.state = 'shock'; b.stateT = 1.3; b.shockR = 1; A.bossShock(); sub('冲击波 · 翻滚穿过'); }
-    else if (atk === 'wave') { b.state = 'wave'; b.stateT = 0.5; A.bossWave(); sub('声波 · 躲开'); const d = P.pos.clone().sub(bossCorePos()).setY(0).normalize(); spawnProjectile('note', bossCorePos().x, 1.4, bossCorePos().z, d.x * 11, 0, d.z * 11, { dmg: 1, life: 4, color: 0xff8040 }); }
-    else if (atk === 'volley') { b.state = 'volley'; b.stateT = 0.4; A.bossVolley(); sub('反弹 · 夹住飞铙'); for (let i = 0; i < 3 + m; i++) { const d = P.pos.clone().add(V3().set(rand(-3, 3), 0, rand(-2, 2))).sub(bossCorePos()).normalize(); setTimeout(() => { if (G.boss && G.boss.state !== 'dying') spawnProjectile('note', bossCorePos().x, 2 + rand(0, 2), bossCorePos().z, d.x * 10, 0.4, d.z * 10, { dmg: 1, life: 4, parryable: true, color: 0xffd060 }); }, i * 130); } }
-    else if (atk === 'weak') { b.state = 'weak'; b.weakT = 4.2; sub('弱点暴露 · 长按蓄力攻击水晶'); }
+    let pool = m === 1 ? ['ring', 'aimed', 'ring', 'aimed'] : m === 2 ? ['ring', 'aimed', 'spiral', 'aimed', 'ring'] : ['spiral', 'wall', 'rain', 'ring', 'aimed', 'spiral'];
+    const p = pool[Math.floor(Math.random() * pool.length)];
+    const sp = 6 + m * 1.6;
+    if (p === 'ring') { patRing(16 + m * 5, sp); sub('环形弹幕'); }
+    else if (p === 'aimed') { patAimed(5 + m * 2, 0.2, sp + 2); sub('瞄准射击'); }
+    else if (p === 'spiral') { startSpiral(2.2, 0.07, 3.2 + m); sub('螺旋弹幕'); }
+    else if (p === 'wall') { patWall(sp + 1); sub('弹幕墙'); }
+    else if (p === 'rain') { patRain(10 + m * 4); sub('音符雨'); }
   }
   function sub(t) { const el = document.getElementById('bossSub'); if (el) el.innerHTML = ['零', '第一节', '第二节', '第三节'][G.boss.movement] + ' · <b>' + t + '</b>'; }
   function updateBoss(dt) {
     const b = G.boss; if (!b) return;
     const u = b.group.userData;
     if (b.invuln > 0 && b.invuln < 90) b.invuln -= dt;
-    // crystal pulse
     const weak = b.state === 'weak';
-    u.crystal.scale.setScalar(weak ? 1.3 + Math.sin(G.vt * 10) * 0.2 : 1);
-    u.crystal.material.color.setHex(weak ? 0xff6040 : 0xff3020);
-    // pipe sway
-    for (let i = 0; i < u.pipes.length; i++) u.pipes[i].scale.y = 1 + Math.sin(G.vt * 3 + i) * 0.04;
+    u.crystal.scale.setScalar(weak ? 1.4 + Math.sin(G.vt * 12) * 0.25 : 1);
+    u.crystal.material.color.setHex(weak ? 0xffd040 : 0xff3020);
+    u.crystalHalo.material.opacity = weak ? 0.9 : 0.4;
+    for (let i = 0; i < u.pipes.length; i++) u.pipes[i].scale.y = 1 + Math.sin(G.vt * 3 + i) * 0.05;
 
     if (b.state === 'intro') {
-      b.group.position.y += (0 - b.group.position.y) * Math.min(1, dt * 1.6);
-      if (Math.abs(b.group.position.y) < 0.05) { b.group.position.y = 0; b.state = 'idle'; b.attackT = 1.6; }
+      b.group.position.y += (0 - b.group.position.y) * Math.min(1, dt * 3.0);
+      if (Math.abs(b.group.position.y) < 0.08) { b.group.position.y = 0; b.state = 'idle'; b.patternT = 0.8; b.weakCd = 8; }
       return;
     }
     if (b.state === 'dying') {
       b.dieT += dt; b.group.rotation.z = Math.sin(b.dieT * 3) * 0.06 * Math.max(0, 1 - b.dieT); b.group.position.y = -Math.min(2, b.dieT * 1.2);
-      if (Math.random() < 0.3) burst(bossCorePos().x + rand(-3, 3), rand(1, 5), bossCorePos().z, 6, 0xffa040, 5);
+      if (Math.random() < 0.4) burst(bossCorePos().x + rand(-3, 3), rand(1, 5), bossCorePos().z, 6, 0xffa040, 5);
       if (b.dieT > 1.8) finishBoss();
       return;
     }
-    if (b.state === 'idle') { b.attackT -= dt; if (b.attackT <= 0) chooseAttack(); return; }
-    if (b.state === 'chase') {
-      const d = P.pos.clone().sub(b.group.position); d.y = 0; if (d.length() > 6) b.group.position.addScaledVector(d.normalize(), 4.5 * dt);
-      b.stateT -= dt; if (b.stateT <= 0) { b.state = 'idle'; b.attackT = rand(1.0, 1.8) / b.movement; }
+    if (b.state === 'weak') {
+      b.weakT -= dt;
+      if (b.weakT <= 0) { b.state = 'idle'; b.patternT = 1.0; b.weakCd = rand(9, 13); }
       return;
     }
-    if (b.state === 'pounce') {
-      b.stateT -= dt;
-      if (b.stateT <= 0 && !b.slamDone) {
-        b.slamDone = true; A.bossPounce(); G.shake = Math.max(G.shake, 0.5);
-        const d = P.pos.clone().sub(bossCorePos()); d.y = 0;
-        if (d.length() < 3.6) damagePlayer(1);
-        burst(P.pos.x, 0.5, P.pos.z, 20, 0xff5030, 6);
-        b.state = 'idle'; b.attackT = rand(1.0, 1.6) / b.movement;
-      }
-      return;
+    // idle: emit patterns + spiral + weak timer
+    if (b.emit) {
+      const em = b.emit; em.t += dt; em.ang += em.turn * dt; em.acc += dt;
+      while (em.acc > em.rate) { em.acc -= em.rate; const c = bossCorePos(); spawnBullet(c.x, 1.5, c.z, Math.sin(em.ang) * 7, 0, Math.cos(em.ang) * 7); }
+      if (em.t > em.dur) b.emit = null;
     }
-    if (b.state === 'shock') {
-      b.shockR += 14 * dt; b.stateT -= dt;
-      const pd = P.pos.clone().sub(b.group.position); pd.y = 0; const pdl = pd.length();
-      if (!b.shockHit && Math.abs(b.shockR - pdl) < 0.9) { b.shockHit = true; if (P.dodge <= 0) damagePlayer(1); else msg('完美闪避', '', 0.7); }
-      // visual ring
-      let ring = G.rings.find((r) => r.kind === 'shockB');
-      if (!ring) { spawnRing(b.group.position.x, b.group.position.z, 1, PIPE_COL[b.movement], 1.3, 'shockB'); ring = G.rings[G.rings.length - 1]; }
-      ring.m.scale.setScalar(b.shockR); ring.m.material.opacity = 0.8;
-      if (b.stateT <= 0) { b.state = 'idle'; b.attackT = rand(1.0, 1.7) / b.movement; }
-      return;
-    }
-    if (b.state === 'wave' || b.state === 'volley') { b.stateT -= dt; if (b.stateT <= 0) { b.state = 'idle'; b.attackT = rand(1.0, 1.7) / b.movement; } return; }
-    if (b.state === 'weak') { b.weakT -= dt; if (b.weakT <= 0) { b.state = 'idle'; b.attackT = rand(0.8, 1.4) / b.movement; } return; }
+    b.patternT -= dt;
+    if (b.patternT <= 0 && !b.emit) { choosePattern(); b.patternT = (2.0 - b.movement * 0.3) + rand(0, 0.5); }
+    b.weakCd -= dt;
+    if (b.weakCd <= 0 && !b.emit) { b.state = 'weak'; b.weakT = 4.0; fireWeakBullet(); sub('弱点暴露 · 弹反金色巨弹!'); }
   }
   function finishBoss() {
     scene.remove(G.boss.group); G.boss = null; showBossBar(false);
     G.phase = 'ended'; A.card();
     msg('管风琴之王', '演出结束', 2.0);
-    sched(2.0, () => { if (G.state === 'play') startEncore(); });
+    sched(2.0, () => { if (G.state === 'play') finishEncore(); });
   }
 
   // ---------------- audience / encore ----------------
@@ -542,8 +568,8 @@
     const r = calcRank();
     document.getElementById('rankR').textContent = r.r; document.getElementById('rankL').textContent = r.l;
     document.getElementById('endStats').innerHTML =
-      stat('用时', fmt(G.stats.time)) + stat('受击次数', G.stats.hits + ' 次') + stat('盾反 / 反弹', G.stats.parries + ' 次') +
-      stat('最高连击', 'x' + G.stats.maxCombo) + stat('击倒乐手', G.stats.kills + ' / 28') + stat('一楼观众', G.stats.audience + ' / 317');
+      stat('用时', fmt(G.stats.time)) + stat('弹反次数', G.stats.parries + ' 次') + stat('受击次数', G.stats.hits + ' 次') +
+      stat('最高连击', 'x' + G.stats.maxCombo) + stat('管风琴之王', '已击毁');
     showOv('ovEnd');
   }
   function stat(k, v) { return '<div class="stat"><span>' + k + '</span><b>' + v + '</b></div>'; }
