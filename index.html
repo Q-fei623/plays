@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>和管风琴打起来了 · 3D 中提琴篇</title>
+<style>
+  :root{
+    --gold:#e8c07a; --gold-hi:#ffe9a0; --ink:#160d0a; --red:#7a1f1c;
+    --panel:rgba(24,12,8,.82); --line:rgba(232,192,122,.5);
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:"Songti SC","Noto Serif SC",serif;color:var(--gold);
+    overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;position:fixed;inset:0}
+  #wrap{position:fixed;inset:0}
+  canvas#game{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  #hud{position:absolute;inset:0;pointer-events:none;user-select:none;touch-action:none}
+  .btn{pointer-events:auto;cursor:pointer}
+  /* top-left phase chip */
+  #chip{position:absolute;top:14px;left:14px;background:var(--panel);border:1px solid var(--line);
+    border-radius:22px;padding:8px 16px;font-size:15px;letter-spacing:1px;display:flex;gap:8px;align-items:center}
+  #chip .ic{font-size:15px}
+  /* boss bar */
+  #bossbar{position:absolute;top:12px;left:50%;transform:translateX(-50%);width:min(560px,72vw);text-align:center;display:none}
+  #bossbar .t{font-size:20px;letter-spacing:6px;color:var(--gold-hi);text-shadow:0 0 12px rgba(255,180,80,.5)}
+  #bossbar .track{height:7px;background:rgba(0,0,0,.5);border:1px solid var(--line);border-radius:4px;margin:6px 0 4px;position:relative}
+  #bossbar .fill{height:100%;background:linear-gradient(90deg,#ffb35a,#ff6a4a);border-radius:4px;width:100%;transition:width .2s}
+  #bossbar .dia{position:absolute;top:-4px;width:13px;height:13px;background:var(--gold-hi);transform:rotate(45deg);border:1px solid #7a4a1a;left:50%}
+  #bossbar .sub{font-size:13px;letter-spacing:2px;color:#e8c07a}
+  #bossbar .sub b{color:var(--gold-hi)}
+  /* top-right */
+  #tr{position:absolute;top:14px;right:14px;display:flex;gap:10px}
+  .rbtn{width:42px;height:42px;border-radius:50%;background:var(--panel);border:1px solid var(--line);
+    display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--gold)}
+  /* stamina */
+  #stam{position:absolute;left:calc(16px + env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));display:none;align-items:center;gap:8px}
+  #stam .lbl{font-size:13px}
+  #stam .bar{width:150px;height:9px;background:rgba(0,0,0,.5);border:1px solid var(--line);border-radius:5px;overflow:hidden}
+  #stam .seg{height:100%;background:linear-gradient(90deg,#7fe08a,#3fae5a);width:100%}
+  /* action buttons bottom-right */
+  #acts{position:absolute;right:calc(14px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;justify-content:flex-end;max-width:62vw}
+  .abtn{width:74px;height:74px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe9b0,#caa24f 70%);
+    border:2px solid #6a4a1a;color:#3a2408;font-size:16px;font-weight:bold;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.5);letter-spacing:1px}
+  .abtn small{font-size:10px;font-weight:normal;opacity:.8}
+  .abtn.cd{filter:grayscale(.7) brightness(.7)}
+  .abtn.dodge{width:62px;height:62px;background:radial-gradient(circle at 35% 30%,#bfe0ff,#5a86ae 70%);color:#0a1a2a}
+  .abtn.sm{width:56px;height:56px;font-size:14px}
+  .abtn.shield{background:radial-gradient(circle at 35% 30%,#d8b0ff,#7a5aae 70%);color:#1a0a2a}
+  /* tutorial plate */
+  #tut{position:absolute;left:50%;bottom:104px;transform:translateX(-50%);background:var(--panel);
+    border:1px solid var(--line);border-radius:10px;padding:9px 18px;font-size:14px;letter-spacing:1px;
+    max-width:80vw;text-align:center;display:none}
+  /* center messages */
+  #msg{position:absolute;left:50%;top:34%;transform:translateX(-50%);text-align:center;pointer-events:none}
+  #msg .big{font-size:40px;letter-spacing:6px;color:var(--gold-hi);text-shadow:0 0 20px rgba(255,150,60,.6);opacity:0}
+  #msg .sub{font-size:17px;letter-spacing:2px;color:#f0d8a8;margin-top:6px;opacity:0}
+  /* crosshair */
+  #xh{position:absolute;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);
+    border:2px solid rgba(255,233,160,.85);border-radius:50%;display:none}
+  #xh::after{content:"";position:absolute;left:50%;top:50%;width:3px;height:3px;background:rgba(255,233,160,.9);
+    border-radius:50%;transform:translate(-50%,-50%)}
+  /* joystick */
+  #joy{position:absolute;left:26px;bottom:96px;width:120px;height:120px;border-radius:50%;
+    background:rgba(255,255,255,.06);border:2px solid rgba(232,192,122,.4);display:none}
+  #joy .knob{position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,#ffe9b0,#caa24f);transform:translate(-50%,-50%)}
+  /* overlays */
+  .ov{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+    background:radial-gradient(ellipse at center,rgba(20,8,4,.55),rgba(8,3,2,.9));pointer-events:auto}
+  .panel{background:var(--panel);border:1.5px solid var(--line);border-radius:16px;padding:34px 48px;
+    text-align:center;box-shadow:0 10px 50px rgba(0,0,0,.6);max-width:88vw}
+  .panel h1{font-size:46px;letter-spacing:10px;color:var(--gold-hi);text-shadow:0 0 24px rgba(255,170,70,.5);margin-bottom:14px}
+  .panel h2{font-size:30px;letter-spacing:6px;color:var(--gold-hi);margin-bottom:10px}
+  .panel p{font-size:15px;line-height:1.9;letter-spacing:1px;color:#e8cfa0;margin:4px 0}
+  .panel .keys{font-size:13px;color:#c8a878;line-height:1.8;margin-top:14px}
+  .pbtn{margin-top:22px;display:inline-block;padding:13px 46px;border:1.5px solid var(--gold);border-radius:30px;
+    font-size:19px;letter-spacing:4px;color:var(--gold-hi);cursor:pointer;background:rgba(232,192,122,.08)}
+  .pbtn:hover{background:rgba(232,192,122,.2)}
+  .stat{display:flex;justify-content:space-between;gap:40px;font-size:15px;margin:5px 0;color:#e8cfa0}
+  .stat b{color:var(--gold-hi)}
+  #rank{width:96px;height:96px;margin:18px auto;border:3px solid var(--gold);border-radius:50%;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-8deg)}
+  #rank .r{font-size:46px;color:var(--gold-hi)}
+  #rank .l{font-size:12px;letter-spacing:2px}
+  .credit{font-size:12px;color:#a8885a;margin-top:16px;letter-spacing:1px}
+  #rotHint{position:absolute;left:50%;top:calc(10px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:6px 14px;font-size:12px;display:none;z-index:5;letter-spacing:1px}
+  @media (max-width:760px){
+    .abtn{width:60px;height:60px;font-size:14px}
+    .abtn.sm{width:48px;height:48px;font-size:12px}
+    .abtn.dodge{width:52px;height:52px}
+    #chip{font-size:13px;padding:6px 12px}
+    .panel{padding:24px 26px}
+    .panel h1{font-size:32px;letter-spacing:6px}
+    .panel .keys{font-size:12px}
+  }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="game"></canvas></div>
+<div id="hud">
+  <div id="chip"><span class="ic">♪</span><span id="chipTxt">指挥 · 还剩 3 次</span></div>
+  <div id="bossbar">
+    <div class="t">管 风 琴 之 王</div>
+    <div class="track"><div class="fill" id="bossFill"></div><div class="dia" id="bossDia"></div></div>
+    <div class="sub" id="bossSub">第一节 · <b>追击</b></div>
+  </div>
+  <div id="tr">
+    <div class="rbtn btn" id="aimBtn" title="视角">◎</div>
+    <div class="rbtn btn" id="pauseBtn" title="暂停">Ⅱ</div>
+    <div class="rbtn btn" id="muteBtn" title="静音">♪</div>
+  </div>
+  <div id="stam"><span class="lbl">体力</span><div class="bar"><div class="seg" id="stamSeg"></div></div></div>
+  <div id="acts">
+    <div class="abtn sm btn" id="vibBtn">揉弦<small>R</small></div>
+    <div class="abtn sm btn" id="openBtn">空弦<small>Q</small></div>
+    <div class="abtn sm btn" id="pluckBtn">拨弦<small>E</small></div>
+    <div class="abtn dodge btn" id="dodgeBtn">闪避<small>Shift</small></div>
+    <div class="abtn sm shield btn" id="shieldBtn">举盾<small>空格</small></div>
+    <div class="abtn btn" id="atkBtn">挥弓<small>左键</small></div>
+  </div>
+  <div id="tut"></div>
+  <div id="msg"><div class="big" id="msgBig"></div><div class="sub" id="msgSub"></div></div>
+  <div id="xh"></div>
+  <div id="joy"><div class="knob" id="joyKnob"></div></div>
+  <div id="rotHint">建议横屏游玩</div>
+
+  <div class="ov" id="ovTitle" style="display:flex">
+    <div class="panel">
+      <h1>和管风琴打起来了</h1>
+      <h2 style="font-size:20px;letter-spacing:4px">3D · 中提琴篇</h2>
+      <p>指挥甩来发光的指挥棒——举起中提琴「盾反」它</p>
+      <p>追击暴动的乐手 · 正面硬刚管风琴之王 · 最后，把观众也灭了</p>
+      <div class="keys">
+        WASD / 方向键 移动 · 鼠标 环顾 · 左键 挥弓（长按蓄力空弦）<br>
+        空格 / 右键 举盾格挡（命中瞬间＝盾反） · Q 空弦 · E 拨弦 · R 揉弦<br>
+        Shift 闪避翻滚 · P 暂停 · M 静音
+      </div>
+      <div class="pbtn btn" id="startBtn">开 演</div>
+    </div>
+  </div>
+  <div class="ov" id="ovPause">
+    <div class="panel">
+      <h2>幕间休息</h2>
+      <p>按 Esc 或 P 继续</p>
+      <div class="pbtn btn" id="resumeBtn">继续演出</div><br>
+      <div class="pbtn btn" id="restartBtn" style="margin-top:12px">重新开始</div>
+    </div>
+  </div>
+  <div class="ov" id="ovDead">
+    <div class="panel">
+      <h1 style="color:#ff8a7a">演砸了</h1>
+      <p>观众的倒彩声此起彼伏……</p>
+      <p id="deadStat"></p>
+      <div class="pbtn btn" id="deadBtn">再来一次</div>
+    </div>
+  </div>
+  <div class="ov" id="ovEnd">
+    <div class="panel" style="min-width:420px">
+      <h1 style="font-size:40px">谢 幕</h1>
+      <div id="endStats"></div>
+      <div id="rank"><div class="r" id="rankR">A</div><div class="l" id="rankL">首席</div></div>
+      <div class="pbtn btn" id="endBtn">再来一次</div>
+      <div class="credit">致敬 @即兴自由对位法《和管风琴打起来了》· 3D 中提琴篇</div>
+    </div>
+  </div>
+</div>
+<script src="lib/three.min.js"></script>
+<script src="src3d/audio3d.js"></script>
+<script src="src3d/scene3d.js"></script>
+<script src="src3d/game3d.js"></script>
+</body>
+</html>
