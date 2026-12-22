@@ -198,7 +198,7 @@
       else pr.mesh.rotation.x += pr.spin * dt;
       if (pr.kind !== 'baton') pr.vel.y -= 2.2 * dt;
       // parry (弹反) reflects any incoming attack during the window
-      if (P.parry > 0 && (pr.kind === 'baton' || pr.kind === 'note') && pr.pos.distanceTo(P.pos.clone().setY(pr.pos.y)) < 3.0) {
+      if (P.parry > 0 && (pr.kind === 'baton' || pr.kind === 'note') && pr.pos.distanceTo(P.pos.clone().setY(pr.pos.y)) < 3.4) {
         reflectProjectile(pr); G.projectiles.splice(i, 1); continue;
       }
       let dead = pr.life <= 0 || pr.pos.y < -1 || Math.abs(pr.pos.x) > 60 || pr.pos.z > 70 || pr.pos.z < -55;
@@ -211,7 +211,7 @@
         for (const mu of G.musicians) {
           if (mu.alive && !pr.hitSet.has(mu) && pr.pos.distanceTo(mu.pos.clone().setY(1)) < 1.1) { pr.hitSet.add(mu); hitMusician(mu, pr.dmg, pr.vel); }
         }
-        if (G.boss && pr.pos.distanceTo(bossCorePos()) < 3.2) { const dm = pr.kind === 'reflected' ? 8 : 5; damageBoss(dm); dmgNumber(bossCorePos().x, bossCorePos().y + 0.7, bossCorePos().z, '' + dm, '#9fd0ff'); if (pr.kind === 'reflected') { hitstop(0.06); slowmo(0.2, 0.5); } burst(pr.pos.x, pr.pos.y, pr.pos.z, 14, 0xffc060, 6); dead = true; }
+        if (G.boss && pr.pos.distanceTo(bossCorePos()) < 3.2) { const dm = pr.kind === 'reflected' ? 12 : 5; damageBoss(dm); dmgNumber(bossCorePos().x, bossCorePos().y + 0.7, bossCorePos().z, '' + dm, '#9fd0ff'); if (pr.kind === 'reflected') { hitstop(0.06); slowmo(0.2, 0.5); } burst(pr.pos.x, pr.pos.y, pr.pos.z, 14, 0xffc060, 6); dead = true; }
         if (G.phase === 'encore') hitAudienceAt(pr.pos, 1.4, pr);
       }
       if (dead) { scene.remove(pr.mesh); G.projectiles.splice(i, 1); }
@@ -229,7 +229,7 @@
     if (G.boss) dir = bossCorePos().clone().sub(pr.pos).normalize();
     else dir = P.face.clone();
     pr.vel.copy(dir.multiplyScalar(30)); pr.vel.y = 1;
-    pr.kind = 'reflected'; pr.parryable = false; pr.life = 2.0; pr.dmg = 8;
+    pr.kind = 'reflected'; pr.parryable = false; pr.life = 2.5; pr.dmg = 12;
     if (G.conductor) { G.conductor.reflects = (G.conductor.reflects || 0) + 1; checkConductor(); }
   }
 
@@ -255,7 +255,7 @@
     slashArc();
     if (G.boss && G.phase === 'boss') {
       const d = bossCorePos().clone().sub(P.pos); d.y = 0;
-      if (d.length() < 5) { const dm = G.boss.state === 'weak' ? 18 : 4; damageBoss(dm); hits++; dmgNumber(bossCorePos().x, bossCorePos().y + 0.7, bossCorePos().z, '' + dm, G.boss.state === 'weak' ? '#ff8060' : '#ffe9a0'); }
+      if (d.length() < 6) { const dm = G.boss.state === 'weak' ? 18 : 4; damageBoss(dm); hits++; dmgNumber(bossCorePos().x, bossCorePos().y + 0.7, bossCorePos().z, '' + dm, G.boss.state === 'weak' ? '#ff8060' : '#ffe9a0'); }
     }
     if (G.phase === 'encore') hits += hitAudienceCone(3.6, 1);
     if (hits > 0) { hitstop(0.05); G.shake = Math.max(G.shake, 0.24); }
@@ -263,7 +263,7 @@
   }
   function doParry() {
     if (P.parry > 0) return;
-    P.parry = 0.32; P.parryFlash = 0.3; A.clamp();
+    P.parry = 0.4; P.parryFlash = 0.3; A.clamp();
   }
   function damagePlayer(n) {
     if (P.iframe > 0 || G.state !== 'play') return;
@@ -398,9 +398,10 @@
     const g = make.organBoss(); g.position.set(C.ORGAN.x, -7, C.ORGAN.z); scene.add(g);
     G.boss = { group: g, hp: 300, maxhp: 300, movement: 1, state: 'intro', stateT: 0, patternT: 1.2, weakT: 0, weakCd: 8, emit: null, dieT: 0, invuln: 0 };
     setBossMovement(1); A.bossIntro();
+    P.pos.set(0, 0, -30); P.vel.set(0, 0, 0); G.yaw = 0;
     showBossBar(true); setChip('', '♪');
     msg('最终乐章', '管风琴之王', 1.8);
-    showTut('躲避弹幕 · 子弹近身时按 空格/右键「弹反」反弹攻击 Boss · 金色巨弹务必弹反（重创）');
+    showTut('冲上去挥弓敲它 · 弹幕近身时按 空格「弹反」反弹攻击 · 金色巨弹务必弹反');
   }
   function damageBoss(n) {
     const b = G.boss; if (!b || b.invuln > 0 || b.state === 'dying' || b.state === 'intro') return;
@@ -615,7 +616,7 @@
     P.vel.x += (P.move.x * speed - P.vel.x) * Math.min(1, dt * 10);
     P.vel.z += (P.move.z * speed - P.vel.z) * Math.min(1, dt * 10);
     P.pos.addScaledVector(P.vel, dt);
-    P.pos.x = clamp(P.pos.x, -30, 30); P.pos.z = clamp(P.pos.z, -18, 52); P.pos.y = 0;
+    P.pos.x = clamp(P.pos.x, -30, 30); P.pos.z = clamp(P.pos.z, -42, 52); P.pos.y = 0;
     // timers
     if (P.iframe > 0) P.iframe -= dt; if (P.dodge > 0) P.dodge -= dt; if (P.dodgeCd > 0) P.dodgeCd -= dt;
     if (P.atkCd > 0) P.atkCd -= dt; if (P.parry > 0) P.parry -= dt;
