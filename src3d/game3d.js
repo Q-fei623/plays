@@ -30,15 +30,13 @@
     group: make.person({ suit: VG3.MAT.suit }),
     pos: V3(), vel: V3(), face: V3(),
     hp: 5, maxhp: 5, iframe: 0, stamina: 100,
-    atkHeld: false, atkT: 0, charge: 0, combo: 0, comboT: 0, atkCd: 0,
-    parry: 0, dodge: 0, dodgeCd: 0, throwCd: 0, clashAnim: 0, clampAnim: 0,
+    combo: 0, comboT: 0, atkCd: 0,
+    parry: 0, parryFlash: 0, swingT: 0,
     move: V3(),
   };
   P.viola = make.viola(1); P.viola.group.position.set(-0.34, 1.02, 0.3); P.viola.group.rotation.y = 0.18; P.group.add(P.viola.group);
   P.bow = make.bow(1); P.bow.position.set(0.44, 1.14, 0.2); P.bow.rotation.set(0, -0.4, 0.2); P.group.add(P.bow);
   P.violaBase = P.viola.group.position.clone();
-  P.shieldHeld = false; P.shieldT = 0; P.swingT = 0;
-  P.sk = { open: 0, pluck: 0, vib: 0 };
   scene.add(P.group);
   P.pos.set(C.PLAYER_START.x, 0, C.PLAYER_START.z);
 
@@ -159,19 +157,17 @@
       if (pr.kind === 'cymbal' || pr.kind === 'reflected') { pr.mesh.rotation.z += pr.spin * dt; pr.mesh.rotation.x += pr.spin * 0.5 * dt; }
       else pr.mesh.rotation.x += pr.spin * dt;
       if (pr.kind !== 'baton') pr.vel.y -= 2.2 * dt;
-      // parry check
-      if (pr.parryable && P.parry > 0 && pr.pos.distanceTo(P.pos.clone().setY(pr.pos.y)) < 2.4) {
+      // parry (弹反) reflects any incoming attack during the window
+      if (P.parry > 0 && (pr.kind === 'baton' || pr.kind === 'note') && pr.pos.distanceTo(P.pos.clone().setY(pr.pos.y)) < 2.6) {
         reflectProjectile(pr); G.projectiles.splice(i, 1); continue;
       }
       let dead = pr.life <= 0 || pr.pos.y < -1 || Math.abs(pr.pos.x) > 60 || pr.pos.z > 70 || pr.pos.z < -55;
       // hit player (enemy projectiles)
       if (!dead && (pr.kind === 'baton' || pr.kind === 'note') && pr.pos.distanceTo(P.pos.clone().setY(1)) < 1.2) {
-        if (P.shieldHeld) { A.block(); G.stats.parries++; burst(pr.pos.x, pr.pos.y, pr.pos.z, 8, 0xbfe0ff, 4); }
-        else { damagePlayer(pr.dmg); burst(pr.pos.x, pr.pos.y, pr.pos.z, 10, 0xff6040, 4); }
-        dead = true;
+        damagePlayer(pr.dmg); burst(pr.pos.x, pr.pos.y, pr.pos.z, 10, 0xff6040, 4); dead = true;
       }
       // player projectiles hit enemies
-      if (!dead && (pr.kind === 'pluck' || pr.kind === 'reflected')) {
+      if (!dead && pr.kind === 'reflected') {
         for (const mu of G.musicians) {
           if (mu.alive && !pr.hitSet.has(mu) && pr.pos.distanceTo(mu.pos.clone().setY(1)) < 1.1) { pr.hitSet.add(mu); hitMusician(mu, pr.dmg, pr.vel); }
         }
@@ -196,64 +192,31 @@
 
   // ---------------- combat actions ----------------
   function bowSwing() {
-    if (P.atkCd > 0 || P.shieldHeld) return;
-    P.atkCd = 0.22; P.swingT = 0.2; P.combo = (P.comboT > 0 ? P.combo + 1 : 1); P.comboT = 0.9;
+    if (P.atkCd > 0) return;
+    P.atkCd = 0.24; P.swingT = 0.22; P.combo = (P.comboT > 0 ? P.combo + 1 : 1); P.comboT = 0.9;
     G.stats.maxCombo = Math.max(G.stats.maxCombo, P.combo);
     A.bow(P.combo);
-    P.vel.addScaledVector(P.face, 3.2);
+    P.vel.addScaledVector(P.face, 3.6);
     let hits = 0;
     for (const mu of G.musicians) {
       if (!mu.alive) continue;
       const d = mu.pos.clone().sub(P.pos); d.y = 0; const dist = d.length();
-      if (dist < 2.8 && d.normalize().dot(P.face) > 0.3) { hitMusician(mu, 1, P.face); hits++; }
+      if (dist < 3.4 && d.normalize().dot(P.face) > 0.15) { hitMusician(mu, 1, P.face); hits++; }
     }
-    if (G.boss && G.phase === 'boss') { const d = bossCorePos().clone().sub(P.pos); d.y = 0; if (d.length() < 4.4) { damageBoss(3); hits++; } }
-    if (G.phase === 'encore') hits += hitAudienceCone(2.9, 1);
-    if (hits > 0) G.shake = Math.max(G.shake, 0.12);
-    burst(P.pos.x + P.face.x * 1.3, 1.3, P.pos.z + P.face.z * 1.3, 6, 0xffd98a, 3);
+    if (G.boss && G.phase === 'boss') {
+      const d = bossCorePos().clone().sub(P.pos); d.y = 0;
+      if (d.length() < 5) { damageBoss(G.boss.state === 'weak' ? 18 : 4); hits++; }
+    }
+    if (G.phase === 'encore') hits += hitAudienceCone(3.6, 1);
+    if (hits > 0) G.shake = Math.max(G.shake, 0.14);
+    burst(P.pos.x + P.face.x * 1.4, 1.3, P.pos.z + P.face.z * 1.4, 8, 0xffd98a, 4);
   }
-  function openStringWave() {
-    A.openString(); P.swingT = 0.2;
-    spawnRing(P.pos.x, P.pos.z, 7, 0xffd98a, 0.5, 'wave');
-    G.shake = Math.max(G.shake, 0.25);
-    for (const mu of G.musicians) { if (!mu.alive) continue; const d = mu.pos.clone().sub(P.pos); d.y = 0; if (d.length() < 7) hitMusician(mu, 2, d.normalize()); }
-    if (G.boss && G.phase === 'boss' && bossCorePos().distanceTo(P.pos) < 9) damageBoss(G.boss.state === 'weak' ? 22 : 6);
-    if (G.phase === 'encore') hitAudienceAt(P.pos, 6.5, null, 2);
-    burst(P.pos.x, 1, P.pos.z, 24, 0xffe9a0, 7, 5);
-  }
-  function openString() {
-    if (P.sk.open > 0 || P.shieldHeld) return; P.sk.open = 1.8; A.openString();
-    spawnRing(P.pos.x, P.pos.z, 5, 0xffc060, 0.4, 'wave');
-    let hits = 0;
-    for (const mu of G.musicians) { if (!mu.alive) continue; const d = mu.pos.clone().sub(P.pos); d.y = 0; const dist = d.length(); if (dist < 5.2 && d.normalize().dot(P.face) > 0.2) { hitMusician(mu, 2, P.face); hits++; } }
-    if (G.boss && G.phase === 'boss') { const d = bossCorePos().clone().sub(P.pos); d.y = 0; if (d.length() < 6 && d.normalize().dot(P.face) > -0.2) damageBoss(G.boss.state === 'weak' ? 14 : 5); }
-    if (G.phase === 'encore') hits += hitAudienceCone(5, 2);
-    burst(P.pos.x + P.face.x * 2, 1.2, P.pos.z + P.face.z * 2, 14, 0xffd98a, 5);
-  }
-  function pluck() {
-    if (P.sk.pluck > 0 || P.shieldHeld) return; P.sk.pluck = 1.4; A.pluck();
-    spawnProjectile('pluck', P.pos.x + P.face.x * 0.6, 1.4, P.pos.z + P.face.z * 0.6, P.face.x * 24, 1.0, P.face.z * 24, { dmg: 2, life: 1.3, r: 0.5, color: 0xffe080 });
-  }
-  function vibrato() {
-    if (P.sk.vib > 0 || P.shieldHeld) return; P.sk.vib = 3.0; A.vibrato();
-    spawnRing(P.pos.x, P.pos.z, 4.5, 0xbfe0ff, 0.5, 'wave');
-    for (const mu of G.musicians) { if (!mu.alive) continue; const d = mu.pos.clone().sub(P.pos); d.y = 0; const dist = d.length(); if (dist < 4.5) { hitMusician(mu, 1, d.normalize().multiplyScalar(2)); mu.slow = 1.2; } }
-    if (G.boss && G.phase === 'boss' && bossCorePos().distanceTo(P.pos) < 6) damageBoss(G.boss.state === 'weak' ? 10 : 4);
-    if (G.phase === 'encore') hitAudienceAt(P.pos, 4.5, null, 1);
-    for (const pr of G.projectiles) { if (pr.kind === 'baton' || pr.kind === 'note') { const d = pr.pos.clone().sub(P.pos); d.y = 0; if (d.length() < 4.5) pr.vel.addScaledVector(d.normalize(), 9); } }
-    burst(P.pos.x, 1, P.pos.z, 18, 0xbfe0ff, 5);
-  }
-  function raiseShield() { if (P.shieldHeld) return; P.shieldHeld = true; P.shieldT = 0; P.parry = 0.3; A.block(); }
-  function lowerShield() { P.shieldHeld = false; }
-  function doDodge() {
-    if (P.stamina < 25 || P.dodgeCd > 0) return;
-    P.stamina -= 25; P.dodge = 0.38; P.dodgeCd = 0.55; A.dodge();
-    const dir = P.move.lengthSq() > 0.01 ? P.move.clone().normalize() : P.face.clone();
-    P.vel.addScaledVector(dir, 11);
-    burst(P.pos.x, 0.4, P.pos.z, 8, 0xbfe0ff, 4);
+  function doParry() {
+    if (P.parry > 0) return;
+    P.parry = 0.32; P.parryFlash = 0.3; A.clamp();
   }
   function damagePlayer(n) {
-    if (P.iframe > 0 || P.dodge > 0 || G.state !== 'play') return;
+    if (P.iframe > 0 || G.state !== 'play') return;
     P.hp -= n; P.iframe = 1.0; G.flash = 0.5; G.shake = Math.max(G.shake, 0.4); G.stats.hits++;
     A.hurt(); updateHP();
     if (P.hp <= 0) die();
@@ -275,7 +238,7 @@
       const x = clamp(Math.sin(a) * r, -28, 28), z = clamp(-6 + Math.cos(a) * r * 0.7 + 14, -16, 50);
       g.position.set(x, 0, z); scene.add(g);
       const flee = Math.random() < 0.62;
-      G.musicians.push({ group: g, pos: g.position, hp: 2, type, alive: true, flee, state: 'run', t: rand(0, 2), atkT: rand(1, 3), dir: V3(), downT: 0, speed: flee ? rand(4.5, 6.5) : rand(3.2, 4.6), wander: V3().set(rand(-25, 25), 0, rand(-10, 45)) });
+      G.musicians.push({ group: g, pos: g.position, hp: 1, type, alive: true, flee, state: 'run', t: rand(0, 2), atkT: rand(1, 3), dir: V3(), downT: 0, speed: flee ? rand(4.5, 6.5) : rand(3.2, 4.6), wander: V3().set(rand(-25, 25), 0, rand(-10, 45)) });
     }
   }
   function hitMusician(mu, dmg, knock) {
@@ -297,8 +260,7 @@
       }
       const toP = P.pos.clone().sub(mu.pos); toP.y = 0; const dist = toP.length();
       mu.t += dt;
-      if (mu.slow > 0) mu.slow -= dt;
-      const spd = mu.speed * (mu.slow > 0 ? 0.4 : 1);
+      const spd = mu.speed;
       if (mu.flee) {
         // run away from player toward wander, bounce at bounds
         const away = mu.pos.clone().sub(P.pos); away.y = 0;
@@ -311,7 +273,13 @@
         if (dist > 2.0) { mu.pos.addScaledVector(toP.normalize(), spd * dt); mu.group.rotation.y = Math.atan2(toP.x, toP.z); mu.state = 'run'; }
         else {
           mu.state = 'attack'; mu.atkT -= dt;
-          if (mu.atkT <= 0) { mu.atkT = rand(1.4, 2.2); if (dist < 2.4) { if (P.shieldHeld) { A.block(); burst(mu.pos.x, 1.2, mu.pos.z, 6, 0xbfe0ff, 3); } else damagePlayer(1); } }
+          if (mu.atkT <= 0) {
+            mu.atkT = rand(1.4, 2.2);
+            if (dist < 2.5) {
+              if (P.parry > 0) { A.parry(); G.stats.parries++; G.stats.reflects++; const kd = mu.pos.clone().sub(P.pos); kd.y = 0; hitMusician(mu, 2, kd.normalize()); burst(mu.pos.x, 1.3, mu.pos.z, 12, 0x9fd0ff, 5); msg('弹反!', '', 0.5); }
+              else damagePlayer(1);
+            }
+          }
         }
       }
       // walk bob
@@ -348,7 +316,7 @@
         const from = c.pos.clone().add(new THREE.Vector3(0, 1.6, 0.4));
         const dir = P.pos.clone().add(new THREE.Vector3(0, 1, 0)).sub(from).normalize();
         spawnProjectile('baton', from.x, from.y, from.z, dir.x * 13, dir.y * 13, dir.z * 13, { parryable: true, dmg: 1, life: 3 });
-        showTut('指挥棒飞来时，按 空格 / 右键 举盾「盾反」它');
+        showTut('指挥棒飞来时，按 空格 / 右键 「弹反」它');
       }
     } else if (c.state === 'recover') {
       baton.scale.setScalar(1);
@@ -517,7 +485,7 @@
     resetAudience();
     A.setMood('encore'); A.gong();
     setChip('一楼观众 0 / 317', '♪');
-    msg('安可!', '瞄准观众席 · 左键挥弓 / E 拨弦', 1.8);
+    msg('安可!', '走近观众席 · 左键挥弓成片击倒', 1.8);
     showTut('把一楼 317 位观众全部「击败」');
   }
   function finishEncore() {
@@ -545,22 +513,16 @@
     spawnConductor();
     setChip('指挥 · 还剩 3 次', '♪');
     A.setMood('calm');
-    showTut('移动接近指挥 · 指挥棒发光飞来时按 空格 / 右键 举盾「盾反」（共 3 次）');
+    showTut('移动接近指挥 · 指挥棒发光飞来时按 空格 / 右键 「弹反」（共 3 次）');
   }
   function startMusicians() {
     G.phase = 'musicians'; G.throwUnlocked = false;
     spawnMusicians();
     setChip('乐手 0 / 28', '♪');
-    showTut('追击暴动的乐手 · 左键挥弓 / Q 空弦 / E 拨弦 / R 揉弦 · 击倒 28 人');
+    showTut('追击暴动的乐手 · 左键挥弓击倒 · 它们扑来时按 空格「弹反」 · 共 28 人');
   }
 
   // ---------------- player update ----------------
-  function beginAttack() { if (P.atkHeld) return; P.atkHeld = true; P.atkT = 0; P._charged = false; }
-  function endAttack() {
-    if (!P.atkHeld) return; P.atkHeld = false;
-    if (P.atkT < 0.18) bowSwing(); else if (P.charge > 0.3) openStringWave();
-    P.charge = 0;
-  }
   function updatePlayer(dt) {
     // look dir
     const fx = -Math.sin(G.yaw), fz = -Math.cos(G.yaw);
@@ -573,7 +535,6 @@
     if (touchMode && joyActive) { ix += joyDx; iz += -joyDy; }
     P.move.set(fx * iz + rx * ix, 0, fz * iz + rz * ix);
     if (P.move.lengthSq() > 1) P.move.normalize();
-    if (P.shieldHeld) P.move.multiplyScalar(0.45);
     // velocity
     const speed = 7.2;
     P.vel.x += (P.move.x * speed - P.vel.x) * Math.min(1, dt * 10);
@@ -583,41 +544,26 @@
     // timers
     if (P.iframe > 0) P.iframe -= dt; if (P.dodge > 0) P.dodge -= dt; if (P.dodgeCd > 0) P.dodgeCd -= dt;
     if (P.atkCd > 0) P.atkCd -= dt; if (P.parry > 0) P.parry -= dt;
-    if (P.swingT > 0) P.swingT -= dt; if (P.shieldHeld) P.shieldT += dt;
-    if (P.sk.open > 0) P.sk.open -= dt; if (P.sk.pluck > 0) P.sk.pluck -= dt; if (P.sk.vib > 0) P.sk.vib -= dt;
+    if (P.swingT > 0) P.swingT -= dt; if (P.parryFlash > 0) P.parryFlash -= dt;
     if (P.comboT > 0) { P.comboT -= dt; if (P.comboT <= 0) P.combo = 0; }
-    if (!P.atkHeld && P.stamina < 100) P.stamina = Math.min(100, P.stamina + 9 * dt);
-    // attack hold / charge
-    if (P.atkHeld) {
-      P.atkT += dt;
-      if (P.atkT > 0.18) { if (!P._charged) { P._charged = true; A.charge(); } P.charge = Math.min(1, P.charge + dt * 1.5); }
-    }
-    // actions from keys / mouse
-    if (mouse.jd) beginAttack(); if (pressed.KeyJ) beginAttack();
-    if (mouse.ju) endAttack(); if (P._jHeld && !keys.KeyJ) endAttack(); P._jHeld = !!keys.KeyJ;
-    const shPress = pressed.Space || mouse.jrd || pressed.KeyK;
-    const shHeldNow = keys.Space || mouse.rdown || keys.KeyK;
-    if (shPress) raiseShield();
-    if (P._shHeld && !shHeldNow) lowerShield();
-    P._shHeld = shHeldNow;
-    if (pressed.KeyQ) openString();
-    if (pressed.KeyE) pluck();
-    if (pressed.KeyR) vibrato();
-    if (pressed.ShiftLeft || pressed.ShiftRight) doDodge();
+    if (P.stamina < 100) P.stamina = Math.min(100, P.stamina + 12 * dt);
+    // actions: 挥弓 (左键 / J) · 弹反 (空格 / 右键 / K)
+    if (mouse.jd || pressed.KeyJ) bowSwing();
+    if (pressed.Space || mouse.jrd || pressed.KeyK) doParry();
     // apply to mesh
     P.group.position.copy(P.pos);
     P.group.rotation.y = G.yaw + Math.PI;
     P.group.visible = !(P.iframe > 0 && Math.floor(G.vt * 18) % 2 === 0);
-    // viola shield + bow anim
+    // viola (parry) + bow (swing) anim
     const vg = P.viola.group;
-    const shTarget = P.shieldHeld ? new THREE.Vector3(0, 1.14, 0.5) : P.violaBase;
-    vg.position.lerp(shTarget, Math.min(1, dt * 14));
-    vg.scale.setScalar(P.shieldHeld ? 1.32 : 1);
-    vg.rotation.y = P.shieldHeld ? 0 : 0.18;
-    if (P.swingT > 0) { const f = 1 - P.swingT / 0.2; P.bow.rotation.z = 0.2 - Math.sin(f * Math.PI) * 1.7; }
+    const parrying = P.parry > 0;
+    vg.position.lerp(parrying ? new THREE.Vector3(0, 1.16, 0.5) : P.violaBase, Math.min(1, dt * 16));
+    vg.scale.setScalar(parrying ? 1.28 : 1);
+    vg.rotation.y = parrying ? 0 : 0.18;
+    if (P.swingT > 0) { const f = 1 - P.swingT / 0.22; P.bow.rotation.z = 0.2 - Math.sin(f * Math.PI) * 1.8; }
     else P.bow.rotation.z = 0.2;
-    const glow = P.atkHeld && P.charge > 0 ? P.charge : (P.parry > 0 ? 0.7 : 0);
-    P.viola.body.material.emissive.setHex(0xffb040); P.viola.body.material.emissiveIntensity = glow * 0.8;
+    const glow = P.parryFlash > 0 ? P.parryFlash / 0.3 : 0;
+    P.viola.body.material.emissive.setHex(0x9fd0ff); P.viola.body.material.emissiveIntensity = glow * 0.9;
     // HUD
     setStam(P.stamina / 100);
     updateAtkBtn();
@@ -659,13 +605,8 @@
     else { el.classList.remove('cd'); el.querySelector('small').textContent = key; }
   }
   function updateAtkBtn() {
-    const b = $('atkBtn');
-    b.firstChild.textContent = P.shieldHeld ? '举盾' : (P.atkHeld && P.charge > 0.3 ? '释放' : '挥弓');
-    cdBtn('pluckBtn', P.sk.pluck, 'E');
-    cdBtn('openBtn', P.sk.open, 'Q');
-    cdBtn('vibBtn', P.sk.vib, 'R');
-    $('dodgeBtn').classList.toggle('cd', P.stamina < 25);
-    const sb = $('shieldBtn'); if (sb) sb.classList.toggle('cd', P.shieldHeld);
+    const b = $('atkBtn'); if (b) b.firstChild.textContent = '挥弓';
+    const pb = $('parryBtn'); if (pb) pb.classList.toggle('cd', P.parry > 0);
   }
   function setTouchUI(on) {
     $('joy').style.display = on ? 'block' : 'none';
@@ -682,8 +623,8 @@
     if (G.conductor) { scene.remove(G.conductor.group); G.conductor = null; }
     Object.assign(G.stats, { kills: 0, parries: 0, hits: 0, maxCombo: 0, time: 0, weak: 0, reflects: 0, audience: 0 });
     G.combo = 0; G.throwUnlocked = false; G.hitstop = 0; G.slowT = 0; G.shake = 0; G.flash = 0; G.sched.length = 0;
-    P.hp = P.maxhp; P.stamina = 100; P.iframe = 0; P.charge = 0; P.atkHeld = false; P.combo = 0;
-    P.sk.open = P.sk.pluck = P.sk.vib = 0; P.shieldHeld = false; P.swingT = 0; P.parry = 0; P.dodge = 0; P.atkCd = 0;
+    P.hp = P.maxhp; P.stamina = 100; P.iframe = 0; P.combo = 0;
+    P.swingT = 0; P.parry = 0; P.parryFlash = 0; P.atkCd = 0;
     P.pos.set(C.PLAYER_START.x, 0, C.PLAYER_START.z); P.vel.set(0, 0, 0);
     G.yaw = 0; G.pitch = -0.24;
     resetAudience(); updateHP(); showBossBar(false); setStam(1);
@@ -748,16 +689,8 @@
   $('pauseBtn').onclick = () => { if (G.state === 'play') pauseGame(); else if (G.state === 'pause') resumeGame(); };
   $('muteBtn').onclick = () => { A.setMuted(!A.isMuted()); $('muteBtn').textContent = A.isMuted() ? '✕' : '♪'; };
   $('aimBtn').onclick = () => { if (G.state === 'play' && !isLocked()) { try { canvas.requestPointerLock(); } catch (_) {} } };
-  const atkBtn = $('atkBtn');
-  atkBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); beginAttack(); });
-  atkBtn.addEventListener('pointerup', (e) => { e.preventDefault(); endAttack(); });
-  $('pluckBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); pluck(); });
-  $('openBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); openString(); });
-  $('vibBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); vibrato(); });
-  $('dodgeBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); doDodge(); });
-  const shBtn = $('shieldBtn');
-  shBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); raiseShield(); });
-  shBtn.addEventListener('pointerup', (e) => { e.preventDefault(); lowerShield(); });
+  $('atkBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); bowSwing(); });
+  $('parryBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); doParry(); });
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
@@ -786,7 +719,7 @@
     skipAudience: () => { for (let i = 0; i < AUD.count; i++) if (audAlive[i]) knockAudience(i); },
     parryTest: () => { const d = P.face.clone(); spawnProjectile('baton', P.pos.x + d.x * 6, 1.4, P.pos.z + d.z * 6, -d.x * 12, 0, -d.z * 12, { parryable: true, dmg: 1, life: 3 }); },
     press: (c) => { pressed[c] = true; },
-    shield: raiseShield, unshield: lowerShield, bow: bowSwing, pluck, open: openString, vib: vibrato, dodge: doDodge, wave: openStringWave,
+    bow: bowSwing, parry: doParry,
     setView: (yaw, pitch) => { if (yaw != null) G.yaw = yaw; if (pitch != null) G.pitch = pitch; },
     move: (x, z) => { P.pos.x = x; P.pos.z = z; },
     resize: (w, h) => { w = w || 1280; h = h || 720; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); },
