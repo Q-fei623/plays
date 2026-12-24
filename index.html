@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<link rel="icon" href="data:,">
 <title>和管风琴打起来了 · 3D 中提琴篇</title>
 <style>
   :root{
@@ -21,12 +22,14 @@
     border-radius:22px;padding:8px 16px;font-size:15px;letter-spacing:1px;display:flex;gap:8px;align-items:center}
   #chip .ic{font-size:15px}
   /* boss bar */
-  #bossbar{position:absolute;top:12px;left:50%;transform:translateX(-50%);width:min(560px,72vw);text-align:center;display:none}
-  #bossbar .t{font-size:20px;letter-spacing:6px;color:var(--gold-hi);text-shadow:0 0 12px rgba(255,180,80,.5)}
-  #bossbar .track{height:7px;background:rgba(0,0,0,.5);border:1px solid var(--line);border-radius:4px;margin:6px 0 4px;position:relative}
+  #bossbar{position:absolute;top:14px;left:50%;transform:translateX(-50%);width:min(520px,60vw);text-align:center;display:none;
+    background:rgba(12,7,14,.58);padding:6px 16px 8px;border-radius:14px;border:1px solid rgba(242,208,138,.22);
+    backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+  #bossbar .t{font-size:20px;letter-spacing:6px;color:var(--gold-hi);text-shadow:0 2px 6px rgba(0,0,0,.85),0 0 12px rgba(255,180,80,.5)}
+  #bossbar .track{height:7px;background:rgba(0,0,0,.55);border:1px solid var(--line);border-radius:4px;margin:6px 0 4px;position:relative}
   #bossbar .fill{height:100%;background:linear-gradient(90deg,#ffb35a,#ff6a4a);border-radius:4px;width:100%;transition:width .2s}
   #bossbar .dia{position:absolute;top:-4px;width:13px;height:13px;background:var(--gold-hi);transform:rotate(45deg);border:1px solid #7a4a1a;left:50%}
-  #bossbar .sub{font-size:13px;letter-spacing:2px;color:#e8c07a}
+  #bossbar .sub{font-size:13px;letter-spacing:2px;color:#e8c07a;text-shadow:0 1px 4px rgba(0,0,0,.85)}
   #bossbar .sub b{color:var(--gold-hi)}
   /* top-right */
   #tr{position:absolute;top:14px;right:14px;display:flex;gap:10px}
@@ -34,17 +37,19 @@
     display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--gold)}
   /* stamina */
   #stam{position:absolute;left:calc(16px + env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));display:none;align-items:center;gap:8px}
-  #stam .lbl{font-size:13px}
-  #stam .bar{width:150px;height:9px;background:rgba(0,0,0,.5);border:1px solid var(--line);border-radius:5px;overflow:hidden}
-  #stam .seg{height:100%;background:linear-gradient(90deg,#7fe08a,#3fae5a);width:100%}
+  #stam .lbl{font-size:13px;color:var(--gold)}
+  #stam .bars{display:flex;gap:4px;align-items:center}
+  .sseg{width:26px;height:9px;background:rgba(0,0,0,.55);border:1px solid var(--line);border-radius:5px;overflow:hidden;position:relative}
+  .sseg > i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#7fe08a,#3fae5a);transition:width .08s}
   /* action buttons bottom-right */
   #acts{position:absolute;right:calc(14px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;justify-content:flex-end;max-width:62vw}
   .abtn{width:74px;height:74px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe9b0,#caa24f 70%);
     border:2px solid #6a4a1a;color:#3a2408;font-size:16px;font-weight:bold;display:flex;flex-direction:column;
     align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.5);letter-spacing:1px}
-  .abtn small{font-size:10px;font-weight:normal;opacity:.8}
+  .abtn small{font-size:10px;font-weight:normal;opacity:.85}
   .abtn.cd{filter:grayscale(.7) brightness(.7)}
-  .abtn.dodge{width:62px;height:62px;background:radial-gradient(circle at 35% 30%,#bfe0ff,#5a86ae 70%);color:#0a1a2a}
+  .abtn.dodge{width:62px;height:62px;font-size:15px;background:radial-gradient(circle at 35% 30%,#bfe0ff,#5a86ae 70%);color:#0a1a2a}
+  .abtn.charge{width:62px;height:62px;font-size:15px;background:radial-gradient(circle at 35% 30%,#fff4c2,#e09824 72%);border-color:#8c5412;color:#381c04}
   .abtn.sm{width:56px;height:56px;font-size:14px}
   .abtn.parry{width:74px;height:74px;background:radial-gradient(circle at 35% 30%,#cfe6ff,#5a86c0 70%);color:#0a1a2a}
   /* tutorial plate */
@@ -69,9 +74,9 @@
     background:radial-gradient(circle at 35% 30%,#ffe9b0,#caa24f);transform:translate(-50%,-50%)}
   /* overlays */
   .ov{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
-    background:radial-gradient(ellipse at center,rgba(20,8,4,.55),rgba(8,3,2,.9));pointer-events:auto}
+    background:radial-gradient(ellipse at center,rgba(20,8,4,.55),rgba(8,3,2,.9));pointer-events:auto;z-index:20}
   .panel{background:var(--panel);border:1.5px solid var(--line);border-radius:16px;padding:34px 48px;
-    text-align:center;box-shadow:0 10px 50px rgba(0,0,0,.6);max-width:88vw}
+    text-align:center;box-shadow:0 10px 50px rgba(0,0,0,.6);max-width:88vw;max-height:92vh;overflow-y:auto}
   .panel h1{font-size:46px;letter-spacing:10px;color:var(--gold-hi);text-shadow:0 0 24px rgba(255,170,70,.5);margin-bottom:14px}
   .panel h2{font-size:30px;letter-spacing:6px;color:var(--gold-hi);margin-bottom:10px}
   .panel p{font-size:15px;line-height:1.9;letter-spacing:1px;color:#e8cfa0;margin:4px 0}
@@ -89,19 +94,41 @@
   #rotHint{position:absolute;left:50%;top:calc(10px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:6px 14px;font-size:12px;display:none;z-index:5;letter-spacing:1px}
   @media (max-width:760px){
     .abtn{width:60px;height:60px;font-size:14px}
+    .abtn.parry{width:60px;height:60px;font-size:14px}
+    .abtn.dodge,.abtn.charge{width:52px;height:52px;font-size:13px}
     .abtn.sm{width:48px;height:48px;font-size:12px}
-    .abtn.dodge{width:52px;height:52px}
-    #chip{font-size:13px;padding:6px 12px}
-    .panel{padding:24px 26px}
-    .panel h1{font-size:32px;letter-spacing:6px}
-    .panel .keys{font-size:12px}
+    .abtn small{font-size:9px}
+    .sseg{width:22px;height:8px}
+    #chip{font-size:13px;padding:6px 12px;max-width:calc(100vw - 178px);white-space:nowrap;overflow:hidden}
+    #chipTxt{overflow:hidden;text-overflow:ellipsis}
+    #rotHint{top:calc(120px + env(safe-area-inset-top));white-space:nowrap}
+    #bossbar{top:58px;width:min(500px,88vw);padding:4px 12px 5px}
+    #bossbar .t{font-size:16px;letter-spacing:4px;line-height:1.2}
+    #bossbar .track{margin:4px 0 3px}
+    #bossbar .sub{font-size:12px;line-height:1.2}
+    .panel{padding:24px 22px}
+    .panel h1{font-size:30px;letter-spacing:6px}
+    .panel p{font-size:14px;line-height:1.7}
+    .panel .keys{font-size:12px;line-height:1.65}
+    .stat{gap:18px}
+  }
+  @media (max-width:520px){
+    #acts{max-width:136px;gap:8px}
+    #tut{bottom:142px;font-size:13px;padding:7px 14px;max-width:88vw}
+  }
+  @media (max-height:460px){
+    .panel{padding:16px 26px}
+    .panel h1{font-size:30px;margin-bottom:8px}
+    .panel p{font-size:13px;line-height:1.55}
+    .panel .keys{font-size:11px;line-height:1.5;margin-top:8px}
+    .pbtn{margin-top:12px;padding:10px 36px;font-size:16px}
   }
 </style>
 </head>
 <body>
 <div id="wrap"><canvas id="game"></canvas></div>
 <div id="hud">
-  <div id="chip"><span class="ic">♪</span><span id="chipTxt">指挥 · 还剩 3 次</span></div>
+  <div id="chip"><span class="ic">♪</span><span id="chipTxt">第一幕 · 指挥 · 还剩 3 次</span></div>
   <div id="bossbar">
     <div class="t">管 风 琴 之 王</div>
     <div class="track"><div class="fill" id="bossFill"></div><div class="dia" id="bossDia"></div></div>
@@ -112,8 +139,10 @@
     <div class="rbtn btn" id="pauseBtn" title="暂停">Ⅱ</div>
     <div class="rbtn btn" id="muteBtn" title="静音">♪</div>
   </div>
-  <div id="stam"><span class="lbl">体力</span><div class="bar"><div class="seg" id="stamSeg"></div></div></div>
+  <div id="stam"><span class="lbl">体力</span><div class="bars"><div class="sseg"><i></i></div><div class="sseg"><i></i></div><div class="sseg"><i></i></div><div class="sseg"><i></i></div><div class="sseg"><i></i></div></div></div>
   <div id="acts">
+    <div class="abtn dodge btn" id="dodgeBtn">闪避<small>Shift</small></div>
+    <div class="abtn charge btn" id="chargeBtn">蓄力<small>长按/E</small></div>
     <div class="abtn parry btn" id="parryBtn">弹反<small>空格</small></div>
     <div class="abtn btn" id="atkBtn">挥弓<small>左键</small></div>
   </div>
@@ -129,12 +158,15 @@
     <div class="panel">
       <h1>和管风琴打起来了</h1>
       <h2 style="font-size:20px;letter-spacing:4px">3D · 中提琴篇</h2>
-      <p>指挥甩来发光的指挥棒——在命中瞬间「弹反」它</p>
-      <p>追击暴动的乐手 · 正面硬刚管风琴之王 · 最后，把观众也灭了</p>
+      <p>第一幕：指挥甩来发光指挥棒——在命中瞬间「弹反」它（3 次）</p>
+      <p>第二幕：追击暴动的 28 位乐手（小提琴 / 大提琴 / 圆号）</p>
+      <p>第三幕：正面硬刚管风琴之王（三个乐章 · 闪避红圈与冲击波 · 弹反金色巨弹破防）</p>
+      <p>第四幕：安可——把一楼 317 位观众也全部「击败」</p>
       <div class="keys">
-        WASD / 方向键 移动 · 鼠标 环顾 · 左键 / J 挥弓<br>
-        空格 / 右键 / K 弹反（在攻击命中的瞬间按下，把伤害反弹回去）<br>
-        P 暂停 · M 静音
+        WASD / 方向键 移动 · 鼠标 环顾（移动端左侧摇杆 / 右侧划屏）<br>
+        左键 / J 挥弓 · 长按左键 / J 或 E / Q 蓄力金色音刃<br>
+        空格 / 右键 / K 弹反 · Shift 闪避（极限闪避触发时停并回体力）<br>
+        P / Esc 暂停 · M 静音 · Enter 开演 / 继续 / 再来一场
       </div>
       <div class="pbtn btn" id="startBtn">开 演</div>
     </div>
@@ -156,7 +188,7 @@
     </div>
   </div>
   <div class="ov" id="ovEnd">
-    <div class="panel" style="min-width:420px">
+    <div class="panel" style="width:min(460px,88vw)">
       <h1 style="font-size:40px">谢 幕</h1>
       <div id="endStats"></div>
       <div id="rank"><div class="r" id="rankR">A</div><div class="l" id="rankL">首席</div></div>
